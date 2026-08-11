@@ -32,7 +32,7 @@ State lives on disk so mastery compounds across sessions. Default root: `~/.clau
 
 Formats and templates: `references/vault.md`. Read it before writing any vault file for the first time.
 
-The scheduler is a script, not something to compute in your head — date math done by hand drifts and silently corrupts the whole spaced-repetition premise:
+The scheduler is a script, not something to compute in your head — date math done by hand drifts and silently corrupts the whole spaced-repetition premise. Paths below are relative to this skill's directory:
 
 ```bash
 python scripts/mastery.py due --topic <slug>          # what's due for review now
