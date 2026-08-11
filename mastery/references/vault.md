@@ -26,10 +26,16 @@ Default root `~/.claude/mastery/`, overridable in `config.md`. One directory per
     ├── map.md
     ├── cards.jsonl
     ├── log.md
-    └── notes/<concept-slug>.md
+    ├── notes/<concept-slug>.md
+    └── pages/                    # generated — see references/pages.md
+        ├── index.html
+        ├── review.html
+        └── <concept-slug>.html
 ```
 
-Keep files small and skimmable. These get read at the start of every session; a 900-line `map.md` costs real context and gets skipped, which defeats the purpose. Prune aggressively — mastered nodes need one line, not a paragraph.
+Two layers, on purpose. The markdown is **machine state** — what you read at the start of every session, so it must stay cheap. The HTML in `pages/` is the **learner's interface**, generated from that state by `scripts/render.py`. Generation only ever runs one direction, so there's a single source of truth and nothing can drift out of sync.
+
+Keep the markdown small and skimmable. A 900-line `map.md` costs real context and gets skipped, which defeats the purpose. Prune aggressively — mastered nodes need one line, not a paragraph.
 
 ## config.md
 
@@ -226,7 +232,7 @@ Below 3 is a lapse: the interval resets and the card comes back tomorrow. A card
 # Start a topic
 python scripts/mastery.py init --topic distributed-systems
 
-# What's due right now (Phase 0). --limit keeps the session sane.
+# What's due right now, as text (the HTML reviewer is the usual path)
 python scripts/mastery.py due --topic distributed-systems --limit 10
 
 # Add a card after a mastery gate passes
@@ -235,7 +241,10 @@ python scripts/mastery.py add --topic distributed-systems --concept consistency-
   --front "During a partition, what are you choosing between — and what are you not?" \
   --back "Availability vs consistency. Not whether to tolerate partitions."
 
-# Grade after quizzing
+# Apply a whole review session — paste the string review.html hands back
+python scripts/mastery.py grade --topic distributed-systems --batch "a3f2=4 5735=2"
+
+# Or a single card
 python scripts/mastery.py grade --topic distributed-systems --id a3f2 --score 4
 
 # Overview: cards, due count, lapse-prone concepts
@@ -245,4 +254,17 @@ python scripts/mastery.py status --topic distributed-systems
 python scripts/mastery.py topics
 ```
 
-Scheduling is SM-2: correct answers multiply the interval by an ease factor that drifts with performance; lapses reset to one day. Let the script own the dates. Computing intervals by hand drifts, and a drifted schedule is worse than no schedule because it's still trusted.
+Scheduling is SM-2: correct answers multiply the interval by an ease factor that drifts with performance; lapses reset to one day. Let the script own the dates.
+
+Note that `review.html` deliberately does **not** write to `cards.jsonl` — it hands back a paste string instead. Keeping the queue on disk as the only writer means the schedule can't fork when the page is opened on a second machine or from a stale tab, and a forked schedule is worse than no schedule because it's still trusted.
+
+## Rendering
+
+```bash
+python scripts/render.py dash   --topic <slug> --open   # from map.md
+python scripts/render.py review --topic <slug> --open   # from cards.jsonl
+python scripts/render.py lesson --topic <slug> --concept <node> \
+       --content <fragment.html> --title "..." --lede "..." --open
+```
+
+Regenerate `dash` whenever `map.md` states change — it's a view, and a stale view showing a node as `shaky` after it passed is quietly demoralizing. Component markup and authoring rules: `references/pages.md`.

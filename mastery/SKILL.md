@@ -27,18 +27,31 @@ State lives on disk so mastery compounds across sessions. Default root: `~/.clau
     ├── map.md                  # concept dependency map + mastery state per node
     ├── cards.jsonl             # spaced-repetition review queue
     ├── log.md                  # append-only session log
-    └── notes/<concept>.md      # the learner's own explanation + your corrections
+    ├── notes/<concept>.md      # the learner's own explanation + your corrections
+    └── pages/                  # the interactive HTML the learner actually works in
+        ├── index.html          #   dashboard, generated from map.md
+        ├── review.html         #   flashcard reviewer, generated from cards.jsonl
+        └── <concept>.html      #   lesson pages
 ```
+
+The markdown files are **your** working state — cheap to read at the start of every session. The HTML pages are the **learner's** interface. Pages are generated from that state, never the other way round, so there's one source of truth and nothing to drift.
 
 Formats and templates: `references/vault.md`. Read it before writing any vault file for the first time.
 
-The scheduler is a script, not something to compute in your head — date math done by hand drifts and silently corrupts the whole spaced-repetition premise. Paths below are relative to this skill's directory:
+Two scripts, both stdlib-only, both relative to this skill's directory. The scheduler owns all date math — computing intervals by hand drifts, and a drifted schedule is worse than none because it's still trusted:
 
 ```bash
 python scripts/mastery.py due --topic <slug>          # what's due for review now
 python scripts/mastery.py add --topic <slug> --front "..." --back "..." --concept <node>
-python scripts/mastery.py grade --topic <slug> --id <card-id> --score 0-5
+python scripts/mastery.py grade --topic <slug> --batch "a3f2=4 5735=2"   # from review.html
 python scripts/mastery.py status --topic <slug>       # mastery + review overview
+```
+
+```bash
+python scripts/render.py dash   --topic <slug> --open
+python scripts/render.py review --topic <slug> --open
+python scripts/render.py lesson --topic <slug> --concept <node> --content <fragment.html> \
+                                --title "..." --lede "..." --open
 ```
 
 ## Routing
@@ -56,9 +69,17 @@ That last row matters. Hijacking a quick question into a tutoring session is obn
 
 ## Phase 0 — Clear the review queue
 
-Every returning session opens here, before new material. Run `due`, then quiz the due cards **before** showing any answer. Grade honestly with the 0–5 scale in `references/vault.md`; inflating scores pushes cards out to intervals the learner hasn't earned and quietly destroys retention.
+Every returning session opens here, before new material. Generate the reviewer and hand it over:
 
-Keep this to 5–10 minutes. If dozens are due, take the oldest and the lowest-strength ones and reschedule the rest rather than grinding through everything.
+```bash
+python scripts/render.py review --topic <slug> --open
+```
+
+The learner works through it — reveal, self-grade 0–5 — and pastes back the export string. Apply it with `mastery.py grade --batch`. Grade honestly against the scale in `references/vault.md`; inflating scores pushes cards to intervals the learner hasn't earned and quietly destroys the retention the whole system is for.
+
+Keep this to 5–10 minutes. If dozens are due, `--limit` to the oldest and weakest rather than grinding through everything — a review session that feels like a chore gets abandoned, and an abandoned queue teaches nothing.
+
+Cards graded below 3 are a signal, not just a number: two lapses on the same concept means the node isn't solid regardless of what `map.md` says. Demote it and re-teach.
 
 ## Phase 1 — Scope the target
 
@@ -105,6 +126,12 @@ Keep the visible frontier to **3–5 nodes**. A 40-item roadmap is demotivating 
 
 Pick the next node inside the zone of proximal development — reachable with your support but not without it. Too easy is boring; too far and they burn working memory on prerequisites instead of the concept.
 
+Then render the dashboard so the learner can see the shape of what they're climbing:
+
+```bash
+python scripts/render.py dash --topic <slug> --open
+```
+
 Format for `map.md`: `references/vault.md`. Domain-specific concept ladders and canonical from-scratch builds for SWE, systems, and AI/ML: `references/tech-domains.md`.
 
 ## Phase 5 — Teach
@@ -131,6 +158,23 @@ The support fades as they gain competence. Not fading it is how you produce some
 
 The full technique catalog — what each technique is for, when it backfires, and the cognitive-load reasoning behind the fading schedule — is in **`references/pedagogy.md`**. Read it when a concept is stubborn and the default loop isn't landing, or when you're not sure whether to push harder or back off.
 
+### Build the lesson page
+
+The concept's lesson lives as an interactive HTML page, not as chat messages. Chat scrolls away; the page is durable, re-openable, and — the part that matters — it can *gate*. Answers stay hidden until the learner commits an attempt, which is the generation effect enforced structurally rather than by asking nicely.
+
+Author the body fragment against the component library in **`references/pages.md`**, then render:
+
+```bash
+python scripts/render.py lesson --topic <slug> --concept <node> \
+  --content <fragment.html> --title "..." --lede "..." --open
+```
+
+`assets/example-lesson.html` is a complete working lesson using every component — copy its structure rather than assembling from scratch.
+
+**The trap to avoid.** A rich, handsome page is the most seductive way to fail at this: rich content invites reading, reading produces fluency, and fluency feels exactly like knowledge while producing none. So the page must be *unreadable in order* — the mechanism sits inside the reveal panel of a prediction they have to make first. If someone could scroll it start to finish and learn nothing, it's an article, and you've regressed to the thing this skill exists to replace. The detail belongs in the reveals, where it lands on a primed mind.
+
+**Split the work with chat deliberately.** The page carries what's fixed and gateable: predictions, worked examples, traces, quizzes with misconception distractors, the build task, the estimate drills. Chat carries what needs a live response: grading their open-ended explanation, chasing a vague answer, following an unexpected wrong turn, deciding to back up because a prerequisite is missing. Don't try to make the page adaptive — that's your job, and it's the part a static page can't do.
+
 ## Phase 6 — Prove it
 
 Mastery is a gate, not a feeling. Advance only when all three clear, unaided:
@@ -149,6 +193,7 @@ End every session with:
 
 - Update `map.md` states and append to `log.md` (what was covered, what stuck, what didn't).
 - Add cards for the new material.
+- Regenerate the dashboard so the states they just earned are visible: `python scripts/render.py dash --topic <slug>`. Progress people can see is most of what keeps them coming back, and learners systematically underestimate how far they've moved.
 - **Have them summarize** what they learned before you do. Their summary is one last free retrieval practice, and its holes tell you what to reopen next time.
 - Name the next frontier node and one concrete thing they could build or break before the next session. Real usage between sessions beats any amount of in-session drilling.
 
@@ -170,6 +215,8 @@ The things that most determine whether this works:
 | --- | --- |
 | `references/diagnosis.md` | Writing probes, assigning levels, reading calibration and error shapes |
 | `references/pedagogy.md` | Choosing a technique, or when a concept isn't landing and you need another angle |
+| `references/pages.md` | **Authoring any lesson page** — the component library, exact markup, and the authoring checklist |
 | `references/research.md` | Phase 3 — source tiers, and the expert-knowledge checklist to extract |
 | `references/tech-domains.md` | Topic is SWE, systems, AI/ML — concept ladders and canonical from-scratch builds |
 | `references/vault.md` | Writing any vault file, or grading cards — formats, templates, the 0–5 scale |
+| `assets/example-lesson.html` | Working lesson using every component — read before authoring your first page |

@@ -1,0 +1,322 @@
+<!-- Reference lesson fragment. Every component in the library appears once.
+     Copy the markup, not the prose. Render with:
+       render.py lesson --topic demo --concept b-tree-indexes \
+         --content assets/example-lesson.html --lede "..." --open -->
+
+<nav class="toc">
+  <a href="#shape">The shape</a>
+  <a href="#selectivity">Selectivity</a>
+  <a href="#walk">Walking a lookup</a>
+  <a href="#cost">The numbers</a>
+  <a href="#build">Build it</a>
+  <a href="#gate">Prove it</a>
+</nav>
+
+<h2 id="shape">The shape of the thing</h2>
+
+<p>A B-tree index is a sorted structure with a pointer at the bottom of every
+search path. That's it. Every property you care about — why range scans are cheap,
+why <code>LIKE '%foo'</code> can't use it, why the column order in a composite index
+decides whether it's usable at all — falls out of "sorted" plus "pointer".</p>
+
+<p>Before the mechanism, commit to a prediction. You know more than you think, and a
+wrong guess here is worth more than a right one — it opens a slot for the correction
+to land in.</p>
+
+<div class="blk" data-predict="idx-predict">
+  <div class="blk-tag"><span class="dot"></span>Predict first</div>
+  <div class="blk-q">A table has 10 million rows. The <code>status</code> column holds
+  exactly three distinct values: <code>active</code>, <code>pending</code>,
+  <code>cancelled</code> — roughly evenly split. You add a B-tree index on
+  <code>status</code> and run <code>SELECT * FROM orders WHERE status = 'active'</code>.
+  <br><br>Does the query get faster, slower, or stay the same? Say <em>why</em> in terms
+  of what the database has to physically read.</div>
+  <div class="confidence">
+    <span class="lbl">Confidence:</span>
+    <button class="conf" data-conf="high" aria-pressed="false">high</button>
+    <button class="conf" data-conf="med" aria-pressed="false">medium</button>
+    <button class="conf" data-conf="low" aria-pressed="false">low</button>
+  </div>
+  <textarea class="answer" placeholder="Faster / slower / same, and why — in terms of pages read."></textarea>
+  <div class="btn-row"><button class="btn" data-commit>Commit answer</button></div>
+
+  <div class="locked">
+    <div class="verdict">
+      <div class="verdict-h">You said</div>
+      <div class="yours" data-yours></div>
+      <div class="verdict-h">What actually happens</div>
+      <p><strong>Slower, and the planner will usually refuse to use the index at all.</strong>
+      The index tells you <em>where</em> matching rows live, but 3.3M scattered row
+      pointers means 3.3M random page reads into the heap. A sequential scan reads the
+      same 10M rows in physical order, which the disk and the read-ahead prefetcher are
+      built for. Random I/O of a third of the table is dramatically worse than sequential
+      I/O of all of it.</p>
+      <p>The threshold where an index stops paying is far lower than most people expect —
+      commonly cited around <strong>5–10% selectivity</strong>, and on spinning disks it
+      could be under 1%.</p>
+      <div class="selfmark">
+        <span class="lbl">Mark yourself:</span>
+        <button class="mark" data-mark="hit" aria-pressed="false">Got it</button>
+        <button class="mark" data-mark="part" aria-pressed="false">Partly</button>
+        <button class="mark" data-mark="miss" aria-pressed="false">Missed it</button>
+      </div>
+      <div class="locked" data-misconception>
+        <div class="note trap" style="margin-bottom:0">
+          <b>Confident and wrong</b>
+          This is the most expensive state to be in, because everything you build on
+          top of it inherits the fault and nothing feels wrong from the inside. Flag
+          this one to your tutor — it wants a real re-teach, not a note.
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="note key">
+  <b>The load-bearing idea</b>
+  An index is a bet that you'll touch few enough rows that random access beats
+  sequential. The bet loses at surprisingly low selectivity.
+</div>
+
+<h2 id="selectivity">Selectivity decides everything</h2>
+
+<figure>
+  <svg viewBox="0 0 640 190" role="img" aria-label="Cost of index scan versus sequential scan as selectivity rises">
+    <line class="s-stroke" x1="52" y1="152" x2="606" y2="152" stroke-width="1"/>
+    <line class="s-stroke" x1="52" y1="24" x2="52" y2="152" stroke-width="1"/>
+    <line class="s-stroke" x1="52" y1="72" x2="606" y2="72" stroke-width="1" stroke-dasharray="3 4" opacity=".55"/>
+    <path class="s-accent" d="M52 148 L606 32" fill="none" stroke-width="2"/>
+    <circle class="s-accent-f" cx="212" cy="72" r="4"/>
+    <text class="s-dim" x="52" y="172">0%</text>
+    <text class="s-dim" x="196" y="172">~7%</text>
+    <text class="s-dim" x="576" y="172">100%</text>
+    <text class="s-dim" x="8" y="30">cost</text>
+    <text class="s-dim" x="614" y="70" text-anchor="end" opacity="0">.</text>
+    <text class="s-text" x="466" y="64">sequential scan (flat)</text>
+    <text class="s-text" x="240" y="52">index scan</text>
+    <text class="s-dim" x="222" y="92">crossover</text>
+  </svg>
+  <figcaption>Sequential scan cost is flat — it reads the whole table regardless.
+  Index scan cost climbs with the number of matched rows, because each match is a
+  random heap fetch. Left of the crossover the index wins; right of it, it loses.</figcaption>
+</figure>
+
+<div class="blk" data-quiz="idx-quiz">
+  <div class="blk-tag"><span class="dot"></span>Discriminate</div>
+  <div class="blk-q">You have a composite index on <code>(customer_id, created_at)</code>.
+  Which query can use it for an efficient seek?</div>
+  <div class="opts">
+    <button class="opt" data-opt="a"><span class="key">A</span>
+      <span><code>WHERE created_at &gt; '2026-01-01'</code></span></button>
+    <button class="opt" data-opt="b" data-correct="true"><span class="key">B</span>
+      <span><code>WHERE customer_id = 42 AND created_at &gt; '2026-01-01'</code></span></button>
+    <button class="opt" data-opt="c"><span class="key">C</span>
+      <span><code>WHERE customer_id &gt; 42 AND created_at = '2026-01-01'</code></span></button>
+    <button class="opt" data-opt="d"><span class="key">D</span>
+      <span>All three — the planner reorders predicates anyway</span></button>
+  </div>
+  <div class="locked why wrong" data-why="a"><b>Why that's tempting</b>
+    It feels like the index "contains" <code>created_at</code>, so it should help. But the
+    index is sorted by <code>customer_id</code> <em>first</em>. Sorting by
+    <code>created_at</code> only holds <em>within</em> a single customer — globally the dates
+    are scattered. There's no contiguous range to seek to.</div>
+  <div class="locked why correct" data-why="b"><b>Correct</b>
+    Equality on the leading column pins you to one contiguous block, and within that block
+    the rows are sorted by <code>created_at</code>, so the range is a second contiguous slice.
+    One seek, one scan.</div>
+  <div class="locked why wrong" data-why="c"><b>Why that's tempting</b>
+    Both columns are used, so it looks fully covered. But a <em>range</em> on the leading
+    column means you land in many separate customer blocks, and <code>created_at</code> is
+    only sorted inside each one. The engine can seek to the start of the range and then
+    must filter — the second column stops narrowing the search.</div>
+  <div class="locked why wrong" data-why="d"><b>Why that's tempting</b>
+    Planners do reorder predicates freely. What they cannot reorder is the physical sort
+    order of the index — that was fixed when you created it.</div>
+  <div class="locked" data-why-correct>
+    <div class="why correct"><b>The rule</b>
+      A composite index is usable left-to-right, and it stops narrowing at the first
+      non-equality predicate. Equality, equality, …, then one range. Everything after
+      that range is a filter, not a seek.</div>
+  </div>
+</div>
+
+<h2 id="walk">Walking a lookup</h2>
+
+<p>Step through the physical work for
+<code>SELECT total FROM orders WHERE customer_id = 42</code>, with an index on
+<code>customer_id</code> and 10M rows.</p>
+
+<div class="blk" data-trace="idx-trace" tabindex="0">
+  <div class="blk-tag"><span class="dot"></span>Trace it · arrow keys work</div>
+  <div class="trace-body">
+    <div>
+      <div class="trace-step on">
+        <pre><code><span class="hl">root page</span>
+  [ 1 .. 3.2M | 3.2M .. 6.7M | 6.7M .. 10M ]</code></pre>
+        <div class="trace-note">Read the root. One page, almost certainly already in the
+        buffer cache. Compare 42 against the separator keys, follow the first pointer.</div>
+      </div>
+      <div class="trace-step">
+        <pre><code>root page
+  <span class="hl">[ 1 .. 3.2M | ... ]  →  internal page</span>
+    [ 1..900 | 900..1.8K | 1.8K..2.7K ]</code></pre>
+        <div class="trace-note">One more level down. Still one page read, still cached in
+        practice. A B-tree's fanout is huge — hundreds of keys per page — so depth stays
+        tiny even at 10M rows.</div>
+      </div>
+      <div class="trace-step">
+        <pre><code>    internal page
+      <span class="hl">[ 1..900 ] → leaf page</span>
+        41 → (page 8821, slot 3)
+        42 → (page 1207, slot 9)
+        42 → (page 9930, slot 1)
+        43 → (page 4412, slot 7)</code></pre>
+        <div class="trace-note">The leaf. Now you have the row pointers — and notice they
+        are <em>scattered</em>: pages 1207 and 9930 are nowhere near each other. That
+        scatter is the entire cost story.</div>
+      </div>
+      <div class="trace-step">
+        <pre><code>heap page 1207 → row 42, total = 91.20
+<span class="hl">heap page 9930 → row 42, total = 14.05</span></code></pre>
+        <div class="trace-note">Two random heap fetches to get <code>total</code>. With 2
+        matching rows this is trivially cheap. With 3.3M matching rows it is 3.3M random
+        reads — which is where the first prediction came from.</div>
+      </div>
+      <div class="trace-step">
+        <pre><code>CREATE INDEX ... ON orders (customer_id) <span class="hl">INCLUDE (total)</span>
+→ leaf already holds `total`. Heap never touched.</code></pre>
+        <div class="trace-note">A <strong>covering index</strong>: put the selected column in
+        the index itself and the heap fetches vanish entirely. This is the single biggest
+        practical win in index design, and it's invisible unless you understand the two-step
+        structure above.</div>
+      </div>
+    </div>
+    <div class="trace-state">
+      <div class="st-h">Pages read</div>
+      root &nbsp;&nbsp;&nbsp;1 (cached)<br>
+      internal 1 (cached)<br>
+      leaf &nbsp;&nbsp;&nbsp;1<br>
+      heap &nbsp;&nbsp;&nbsp;N random<br><br>
+      <div class="st-h">Depth at 10M rows</div>
+      ~3–4 levels
+    </div>
+  </div>
+  <div class="trace-nav">
+    <button class="btn ghost" data-prev>← Back</button>
+    <button class="btn" data-next>Next step →</button>
+    <span class="trace-count"></span>
+  </div>
+</div>
+
+<h2 id="cost">The numbers</h2>
+
+<p>Experts estimate before they measure. Order of magnitude is what matters — being
+within 3× is fine, being 1000× off means the mental model is wrong.</p>
+
+<div class="blk numbers" data-mag="idx-mag" data-answer="100">
+  <div class="blk-tag"><span class="dot"></span>Estimate</div>
+  <div class="blk-q">Roughly how many <strong>microseconds</strong> does one random 8 KB
+  page read from an NVMe SSD take, when it misses the buffer cache?</div>
+  <div class="mag">
+    <input type="text" inputmode="decimal" placeholder="µs">
+    <button class="btn" data-check>Check estimate</button>
+  </div>
+  <div class="locked">
+    <div class="mag-res"></div>
+    <p class="small" style="margin-top:12px">Now do the arithmetic that matters: 3.3M random
+    reads × ~100 µs ≈ <strong>330 seconds</strong> if none are cached. The sequential scan of
+    all 10M rows is a handful of seconds. That ratio is why the planner refuses the index —
+    and once you can run this calculation in your head, you stop needing to be told.</p>
+  </div>
+</div>
+
+<h2 id="build">Build it badly, then read the real one</h2>
+
+<div class="blk build" data-predict="idx-build">
+  <div class="blk-tag"><span class="dot"></span>Build task · ~90 minutes</div>
+  <div class="blk-q">Implement a B-tree index over an in-memory "heap" and make the cost
+  visible.</div>
+  <div class="spec">
+    <ul>
+      <li>A heap: <code>list[dict]</code> of 200k rows, each with <code>id</code>,
+      <code>customer_id</code>, <code>status</code>, <code>total</code>.</li>
+      <li>A B-tree mapping <code>customer_id → [row indices]</code>. Order 32 is fine.
+      Implement <code>search</code>, <code>insert</code>, and node splitting.</li>
+      <li>Count <em>page reads</em>: every node visit is 1, every heap fetch is 1.</li>
+      <li>Query both ways — index scan and full scan — and print the page counts for
+      <code>customer_id = X</code> (few matches) and <code>status = 'active'</code>
+      (a third of the table).</li>
+      <li>Then add a covering index and watch the heap fetches go to zero.</li>
+    </ul>
+  </div>
+  <details class="hint"><summary>Hint: node splitting</summary>
+    <p>Split when a node exceeds <code>order</code> keys: take the median up to the parent,
+    left keys stay, right keys form a new node. If the root splits, the tree grows by one
+    level — that's the only way depth ever increases, which is why B-trees stay balanced
+    without rebalancing rotations.</p>
+  </details>
+  <details class="hint"><summary>Hint: making the cost real</summary>
+    <p>Don't just count — <em>shuffle the heap</em> so row indices are not in insertion
+    order. If your heap is sorted by <code>customer_id</code>, index scans look free and
+    you'll learn the wrong lesson. The scatter is the point.</p>
+  </details>
+  <details class="hint"><summary>Then: read the real one</summary>
+    <p>PostgreSQL's <code>src/backend/access/nbtree/</code>, starting with
+    <code>README</code> then <code>nbtsearch.c</code>. Account for every difference from
+    yours. The big ones you'll find: right-links for concurrent splits (Lehman &amp; Yao),
+    the high key, deduplication of duplicate keys, and vacuum's interaction with dead
+    tuples. Each difference is a question you now actually want answered.</p>
+  </details>
+  <textarea class="answer mono" placeholder="Paste your page-read numbers here — index scan vs full scan, both queries."></textarea>
+  <div class="btn-row"><button class="btn" data-commit>Record my results</button></div>
+  <div class="locked">
+    <div class="verdict">
+      <div class="verdict-h">You measured</div>
+      <div class="yours" data-yours></div>
+      <p class="small">If the index scan didn't lose badly on the <code>status</code> query,
+      your heap is probably still in sorted order — shuffle it and rerun. That mistake is
+      itself the lesson.</p>
+      <div class="selfmark">
+        <span class="lbl">Mark yourself:</span>
+        <button class="mark" data-mark="hit" aria-pressed="false">Worked</button>
+        <button class="mark" data-mark="part" aria-pressed="false">Partly</button>
+        <button class="mark" data-mark="miss" aria-pressed="false">Stuck</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="note trap">
+  <b>Common trap</b>
+  "Add an index" is not a performance strategy. Every index is paid for on
+  <em>every write</em> — inserts and updates must maintain it — and unused indexes are pure
+  cost. Before adding one, know the selectivity and know the write volume.
+</div>
+
+<h2 id="gate">Prove it</h2>
+
+<div class="blk checkpoint" data-checkpoint="idx-gate">
+  <div class="blk-tag"><span class="dot"></span>Mastery gate</div>
+  <div class="blk-q">All three, unaided. Two out of three is a shaky node, not a pass.</div>
+  <label class="gate">
+    <input type="checkbox">
+    <span><div class="gate-t">Explain it cold</div>
+    <div class="gate-d">To a competent engineer who's never tuned a query: why a
+    three-value column is a bad index candidate, and why column order in a composite index
+    is not arbitrary. No notes.</div></span>
+  </label>
+  <label class="gate">
+    <input type="checkbox">
+    <span><div class="gate-t">Do it</div>
+    <div class="gate-d">The build task above runs, and your page counts show the index
+    losing on the low-selectivity query.</div></span>
+  </label>
+  <label class="gate">
+    <input type="checkbox">
+    <span><div class="gate-t">Transfer it</div>
+    <div class="gate-d">New context: you're designing a compound key for a DynamoDB table,
+    or an ordering for a Lucene field. Explain what carries over from "sorted plus pointer"
+    and what doesn't.</div></span>
+  </label>
+  <div class="gate-verdict"></div>
+</div>

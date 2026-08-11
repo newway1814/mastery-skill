@@ -263,6 +263,11 @@ def cmd_due(args) -> int:
 
 
 def cmd_grade(args) -> int:
+    if args.batch:
+        return _grade_batch(args)
+    if args.id is None or args.score is None:
+        print("need --id and --score, or --batch \"id=score id=score\"", file=sys.stderr)
+        return 1
     if not 0 <= args.score <= 5:
         print("score must be 0-5", file=sys.stderr)
         return 1
@@ -287,6 +292,47 @@ def cmd_grade(args) -> int:
 
     print(f"No card with id {args.id} in {args.topic}", file=sys.stderr)
     return 1
+
+
+def _grade_batch(args) -> int:
+    """Apply a whole review session at once: `id=score id=score ...`.
+
+    This is the string the HTML reviewer hands back, so the page never has to
+    own scheduling -- the queue on disk stays the single source of truth.
+    """
+    cards = load_cards(args.topic)
+    index = {c.get("id"): c for c in cards}
+    applied, missing, bad = 0, [], []
+    lapsed_concepts = set()
+
+    for token in re.split(r"[\s,]+", args.batch.strip()):
+        if not token:
+            continue
+        card_id, _, raw = token.partition("=")
+        if not raw.strip().lstrip("-").isdigit() or not 0 <= int(raw) <= 5:
+            bad.append(token)
+            continue
+        card = index.get(card_id)
+        if card is None:
+            missing.append(card_id)
+            continue
+        score = int(raw)
+        schedule(card, score)
+        applied += 1
+        if score < 3:
+            lapsed_concepts.add(card.get("concept") or card_id)
+
+    if applied:
+        save_cards(args.topic, cards)
+    print(f"Applied {applied} grade(s).")
+    if bad:
+        print(f"  ignored (bad format, want id=0-5): {', '.join(bad)}", file=sys.stderr)
+    if missing:
+        print(f"  unknown card id(s): {', '.join(missing)}", file=sys.stderr)
+    if lapsed_concepts:
+        print(f"  ! lapsed: {', '.join(sorted(lapsed_concepts))}")
+        print("    Re-teach these rather than re-drilling the card.")
+    return 0 if applied and not (bad or missing) else (0 if applied else 1)
 
 
 def cmd_status(args) -> int:
@@ -375,8 +421,10 @@ def main(argv: list[str] | None = None) -> int:
     due.set_defaults(func=cmd_due)
 
     grade = with_topic(sub.add_parser("grade", help="record a review result"))
-    grade.add_argument("--id", required=True)
-    grade.add_argument("--score", type=int, required=True, help="0-5, see references/vault.md")
+    grade.add_argument("--id")
+    grade.add_argument("--score", type=int, help="0-5, see references/vault.md")
+    grade.add_argument("--batch", help='whole session at once: "a3f2=4 5735=2" '
+                                       "-- paste straight from the HTML reviewer")
     grade.set_defaults(func=cmd_grade)
 
     with_topic(sub.add_parser("status", help="mastery and review overview")).set_defaults(func=cmd_status)
