@@ -98,9 +98,12 @@ body {
   height: 3px; background: var(--border); border-radius: var(--radius-sm);
   width: 190px; overflow: hidden;
 }
+/* Scaled rather than resized: animating width lays out the whole bar on every
+   frame, and this ticks on every answered gate. transform is composited. */
 .progress-fill {
-  height: 100%; width: 0%; background: var(--accent);
-  transition: width .45s cubic-bezier(.2,.8,.2,1);
+  height: 100%; width: 100%; background: var(--accent);
+  transform: scaleX(0); transform-origin: left;
+  transition: transform .45s cubic-bezier(.2,.8,.2,1);
 }
 .progress-label { font-size: 12px; color: var(--dim); font-variant-numeric: tabular-nums; min-width: 5.5em; }
 

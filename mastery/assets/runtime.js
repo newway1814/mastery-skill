@@ -55,8 +55,7 @@
     var label = $(".progress-label");
     if (!fill || !tracked.length) return;
     var done = tracked.filter(function (e) { return e.classList.contains("done"); }).length;
-    var pct = Math.round((done / tracked.length) * 100);
-    fill.style.width = pct + "%";
+    fill.style.transform = "scaleX(" + (done / tracked.length) + ")";
     if (label) label.textContent = done + " / " + tracked.length;
     if (done === tracked.length && !updateProgress.celebrated) {
       updateProgress.celebrated = true;
