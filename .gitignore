@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+*.jsonl.tmp
+.DS_Store
+Thumbs.db
+.venv/
