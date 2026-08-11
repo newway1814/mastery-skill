@@ -158,10 +158,12 @@ tbody tr:hover { background: var(--raised); }
 
 /* ---------- shared block chrome ---------- */
 
+/* Block type and state are carried by the tag row (coloured label + dot) and,
+   once answered, by a border tint. Deliberately not by a coloured slab down
+   the left edge -- with a gate every few hundred words that reads as stripes. */
 .blk {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-left: 3px solid var(--accent);
   border-radius: var(--radius);
   padding: 20px 22px;
   margin: 28px 0;
@@ -175,7 +177,10 @@ tbody tr:hover { background: var(--raised); }
 .blk-tag .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .blk-q { font-size: 17px; font-weight: 550; margin-bottom: 14px; line-height: 1.5; }
 .blk-q p:last-child { margin-bottom: 0; }
-.blk.done { border-left-color: var(--ok); }
+.blk.done {
+  border-color: color-mix(in srgb, var(--ok) 42%, var(--border));
+  background: color-mix(in srgb, var(--ok) 5%, var(--surface));
+}
 .blk.done .blk-tag { color: var(--ok); }
 
 .btn {
@@ -292,7 +297,6 @@ textarea.answer:disabled { opacity: .75; cursor: default; }
 
 /* ---------- build task ---------- */
 
-.blk.build { border-left-color: var(--warn); }
 .blk.build .blk-tag { color: var(--warn); }
 .spec { background: var(--raised); border-radius: var(--radius); padding: 14px 16px; margin-bottom: 14px; }
 .spec ul { margin-bottom: 0; }
@@ -311,7 +315,7 @@ details.hint > *:not(summary) { font-size: 14.5px; }
 
 /* ---------- checkpoint ---------- */
 
-.blk.checkpoint { border-left-color: var(--ok); background: var(--raised); }
+.blk.checkpoint { background: var(--raised); }
 .blk.checkpoint .blk-tag { color: var(--ok); }
 .gate { display: flex; gap: 12px; padding: 13px 0; border-bottom: 1px solid var(--border); align-items: flex-start; }
 .gate:last-of-type { border-bottom: none; }
@@ -326,7 +330,6 @@ details.hint > *:not(summary) { font-size: 14.5px; }
 
 /* ---------- numbers drill ---------- */
 
-.blk.numbers { border-left-color: var(--dim); }
 .blk.numbers .blk-tag { color: var(--dim); }
 .mag { display: flex; gap: 9px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
 .mag input {
@@ -375,13 +378,13 @@ svg .s-accent-f { fill: var(--accent); }
 .node {
   display: flex; align-items: center; gap: 14px; text-decoration: none; color: inherit;
   background: var(--surface); border: 1px solid var(--border);
-  border-left: 3px solid var(--border-strong); border-radius: var(--radius); padding: 13px 17px;
+  border-radius: var(--radius); padding: 13px 17px;
 }
 .node:hover { border-color: var(--border-strong); }
-.node.unknown { border-left-color: var(--faint); }
-.node.shaky { border-left-color: var(--bad); }
-.node.solid { border-left-color: var(--warn); }
-.node.mastered { border-left-color: var(--ok); }
+.node.unknown:hover { border-color: var(--faint); }
+.node.shaky { border-color: color-mix(in srgb, var(--bad) 38%, var(--border)); }
+.node.solid { border-color: color-mix(in srgb, var(--warn) 38%, var(--border)); }
+.node.mastered { border-color: color-mix(in srgb, var(--ok) 38%, var(--border)); }
 .node .nm { font-weight: 600; font-size: 15.5px; }
 .node .un { font-size: 13.5px; color: var(--dim); margin-top: 2px; line-height: 1.45; }
 .node .grow { flex: 1; min-width: 0; }
